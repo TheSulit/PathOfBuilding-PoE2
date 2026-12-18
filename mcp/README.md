@@ -32,7 +32,9 @@ Sicherheit:
 - Das Auto-Speichern des Dev-Modus ist abgeschaltet. Die Fork-App verhält sich beim Speichern wie die installierte.
 - Die Fork-App nutzt denselben Builds-Ordner wie die installierte App (`Dokumente\Path of Building (PoE2)\Builds`),
   außer in den Optionen ist ein anderer eingestellt.
-- Pro Frame wird ein Befehl ausgeführt. Ist das Fenster minimiert oder ein PoB-Dialog offen, kann eine Antwort warten.
+- Pro Frame wird ein Befehl ausgeführt. Das klappt auch, wenn PoB im Hintergrund liegt: Der Hook hält die Frames am
+  Laufen und wartet dort bis zu 0,5 s pro Frame auf Anfragen (Leerlauf ca. 2,5 % eines Kerns). Kommst du zurück ins
+  PoB-Fenster, reagiert es dadurch höchstens 0,5 s später. Minimiert ist noch nicht getestet.
 
 - PoB läuft **headless** (ohne Fenster) über die `HeadlessWrapper.lua` aus dem Original.
 - Gerechnet wird mit **PoBs eigener LuaJIT-DLL** und den Original-Modulen, also exakt wie in der App.

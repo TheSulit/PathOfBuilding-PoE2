@@ -187,9 +187,71 @@ if not ok then
 end
 ConPrintf("MCP live hook listening on 127.0.0.1:%d", PORT)
 
+---------------------------------------------------------------------------
+-- Keep frames running in the background
+---------------------------------------------------------------------------
+-- SimpleGraphic (ui_main.cpp, ui_main_c::Frame) skips OnFrame while the window is not active and the
+-- cursor is not over it, unless a coroutine is yielded (Common.lua lists them in coroutine._list).
+-- So without help, requests wait until the user clicks into PoB. A coroutine that stays yielded keeps
+-- OnFrame running. Each frame redraws the window, so while PoB is in the background the hook waits on
+-- its sockets for up to BACKGROUND_WAIT seconds per frame: a request wakes it at once, otherwise PoB
+-- draws about two frames per second (a fast wait of 0.1 s cost ~12 % of a core when idle).
+-- The longer the wait, the later PoB reacts when the user comes back to it (at most this long).
+local BACKGROUND_WAIT = 0.5
+
+local ffi = require("ffi")
+ffi.cdef[[
+	void* GetForegroundWindow(void);
+	unsigned long GetWindowThreadProcessId(void* hWnd, unsigned long* lpdwProcessId);
+	unsigned long GetCurrentProcessId(void);
+]]
+local user32 = ffi.load("user32")
+local ownPid = ffi.C.GetCurrentProcessId()
+local fgPid = ffi.new("unsigned long[1]")
+
+local function isForeground()
+	local hwnd = user32.GetForegroundWindow()
+	if hwnd == nil then return false end
+	user32.GetWindowThreadProcessId(hwnd, fgPid)
+	return fgPid[0] == ownPid
+end
+
+local function isCursorOverWindow()
+	local x, y = GetCursorPos()
+	local w, h = GetScreenSize()
+	return x >= 0 and y >= 0 and x < w and y < h
+end
+
+local keepAlive = coroutine.create(function() while true do coroutine.yield() end end)
+coroutine.resume(keepAlive)
+
+-- True if PoB itself has work in a coroutine (it then runs at full frame rate, as without the hook)
+local function otherCoroutineActive()
+	for co in pairs(coroutine._list()) do
+		if co ~= keepAlive and coroutine.status(co) == "suspended" then
+			return true
+		end
+	end
+	return false
+end
+
+local function waitInBackground()
+	if isForeground() or isCursorOverWindow() or otherCoroutineActive() then
+		return
+	end
+	local socks = { server }
+	for _, client in ipairs(clients) do
+		socks[#socks + 1] = client.sock
+	end
+	socket.select(socks, nil, BACKGROUND_WAIT)
+end
+
 local origOnFrame = launch.OnFrame
 function launch:OnFrame()
-	local pollOk, pollErr = pcall(poll)
+	local pollOk, pollErr = pcall(function()
+		waitInBackground()
+		poll()
+	end)
 	if not pollOk then
 		ConPrintf("MCP live hook error: %s", tostring(pollErr))
 	end

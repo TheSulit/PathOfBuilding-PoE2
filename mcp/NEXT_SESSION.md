@@ -84,9 +84,17 @@ Warum so:
 - `live.lua` setzt `main.buildPath` auf `Dokumente/Path of Building (PoE2)/Builds/`, solange in den Optionen kein
   eigener Ordner gesetzt ist (Dev-Modus würde sonst `src/Builds` nehmen).
 - `server.js`: Ziel `auto` (Standard, `POB_TARGET`), `app` oder `headless`; Tool `pob_target`. Antworten tragen `via`.
+- **PoB im Hintergrund:** SimpleGraphic (`ui_main.cpp`, `ui_main_c::Frame`) ruft `OnFrame` nicht auf, solange das Fenster
+  nicht aktiv ist und die Maus nicht darüber steht, außer eine Coroutine wartet (`coroutine._list` aus `Common.lua`).
+  Ohne Gegenmaßnahme hingen alle Befehle, bis man ins PoB-Fenster klickt (am 2026-12-18 so passiert, auch ohne Minimieren).
+  `live.lua` hält deshalb eine Coroutine dauerhaft pausiert und wartet im Hintergrund pro Frame per `socket.select`
+  bis zu `BACKGROUND_WAIT` (0,5 s) auf seine Sockets. Vordergrund wird per LuaJIT-FFI (`GetForegroundWindow`) erkannt.
+  Gemessen: Antwort im Hintergrund 6–23 ms, Leerlauf ca. 2,5 % eines Kerns (mit 0,1 s waren es ca. 12 %).
 - Getestet: alle Befehle live gegen `Me.xml` in der Fork-App, Werte identisch zu headless; Sperre bei ungespeicherten
-  Änderungen; Ende-zu-Ende über einen MCP-Client. **Nicht getestet:** F5-Neustart in der App (Port könnte noch belegt sein),
-  minimiertes Fenster, die busted-Suite nach der `Launch.lua`-Änderung.
+  Änderungen; Ende-zu-Ende über einen MCP-Client; Befehle bei PoB im Hintergrund; F5-Neustart (Port wird sofort wieder
+  gebunden, `OnExit` schließt ihn vorher). Ein Neustart geht auch per `eval_lua` mit `launch.doRestart = "Restarting..."`
+  (vorher `main.modes.BUILD.unsaved` prüfen). **Nicht getestet:** minimiertes Fenster, die busted-Suite nach der
+  `Launch.lua`-Änderung.
 
 ## Bridge-Muster (für neue Befehle)
 
