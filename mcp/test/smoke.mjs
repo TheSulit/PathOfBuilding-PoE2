@@ -37,6 +37,8 @@ try {
     (r) => assert.equal(r.item.slot, 'Helmet'));
   await step('config', 'set_config', { values: { enemyFireResist: 90 } }, (r) => assert.ok(r.changes.TotalDPS));
   await step('what if', 'what_if', { mods: '100% increased Fire Damage' }, (r) => assert.ok(r.changes.TotalDPS.after > r.changes.TotalDPS.before));
+  await step('custom mods', 'set_custom_mods', { text: '+50 to maximum Life' }, (r) => assert.ok(r.changes.Life.after > r.changes.Life.before));
+  await step('clear custom mods', 'set_custom_mods', { text: '' }, (r) => assert.ok(r.changes.Life.after < r.changes.Life.before));
   const before = await step('stats', 'get_stats', { keys: ['Life', 'TotalDPS'] }, (r) => assert.ok(r.sidebar.length > 5));
   const saved = await step('export code', 'save_build', {}, (r) => assert.ok(r.code.length > 100));
   await step('reload code', 'load_build', { code: saved.code }, (r) => assert.equal(r.class, 'Witch'));

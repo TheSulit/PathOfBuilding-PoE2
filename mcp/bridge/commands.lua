@@ -789,8 +789,15 @@ function C.set_config(p)
 	end)
 end
 
+-- customMods is a box of its own on the Configuration tab, not an entry of ConfigOptions, so set_config does not know it
 function C.set_custom_mods(p)
-	return C.set_config({ values = { customMods = p.text } })
+	return mutate(function()
+		build.configTab.input.customMods = p.text
+		build.configTab:UpdateControls()
+		build.configTab:BuildModList()
+		build.configTab:AddUndoState()
+		return { customMods = p.text }
+	end)
 end
 
 -- Run a calculation "what if" without changing the build: add mods temporarily
