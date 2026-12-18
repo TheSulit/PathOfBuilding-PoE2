@@ -1,0 +1,121 @@
+# Übergabe: PoB-MCP – Stand und Kontext für die nächste Session
+
+Stand: 2026-12-18. Diese Datei fasst zusammen, was gebaut wurde, warum es so gebaut ist, was schon
+geprüft ist und was noch offen ist. Die Nutzer-Doku steht in [README.md](README.md).
+
+## Ziel des Projekts
+
+Sven nutzt Path of Building (PoE2) und hat das Original geforkt. Claude soll über einen MCP-Server
+**alle Werte eines Builds setzen, ändern und auslesen** können. Dabei muss der Fork **weiter Updates
+vom Original übernehmen können**.
+
+## Repo und Branches
+
+| | |
+|---|---|
+| Lokaler Ordner | `C:\Users\Sven\Projects\PathOfBuilding-PoE2` |
+| Fork (`origin`) | https://github.com/TheSulit/PathOfBuilding-PoE2 |
+| Original (`upstream`) | https://github.com/PathOfBuildingCommunity/PathOfBuilding-PoE2 |
+| `dev` | unveränderter Spiegel von `upstream/dev`, hier nie committen |
+| `mcp` | Arbeitsbranch mit der Erweiterung (gepusht, trackt `origin/mcp`) |
+
+Git-Identität ist **nur in diesem Repo** gesetzt: `TheSulit` mit GitHub-noreply-Adresse.
+
+**Grundregel:** Nichts außerhalb von `mcp/` ändern (kein `src/`, `runtime/`, `.gitignore`, `CLAUDE.md`).
+Dann bleiben Merges vom Original konfliktfrei. Stand jetzt: `git diff dev..mcp -- . ':!mcp'` ist leer.
+
+**Projektregeln aus `AGENTS.md` (vom Original):** Nie selbst Pull Requests erstellen und keine
+PR-Titel oder -Texte schreiben. Das gilt fürs Original. Für Svens eigenen Fork-Branch pushen wir direkt.
+
+## Architektur
+
+```
+Claude ──MCP stdio──> mcp/src/server.js      (McpServer, 34 Tools, zod-Schemas)
+                        └─ mcp/src/pob.js     (forkt Worker, IPC, Neustart bei Absturz)
+                             └─ mcp/src/worker.js  (chdir src/, lädt Lua, ruft pob_call)
+                                  └─ mcp/src/lua.js  (koffi-FFI auf runtime/lua51.dll = PoBs LuaJIT 2.1)
+                                       └─ mcp/bridge/bridge.lua  (Befehle, JSON via dkjson)
+                                            ├─ src/HeadlessWrapper.lua (Original, unverändert)
+                                            └─ mcp/bridge/zlib.lua (echtes Inflate/Deflate via FFI → runtime/zlib1.dll)
+```
+
+Warum so:
+- **Kein LuaJIT-Exe und kein Compiler auf dem Rechner** (nur Node 24, Git for Windows; kein Python, kein gcc).
+  Lösung: PoBs eigene `lua51.dll` per `koffi` direkt aus Node laden. Vorteil: exakt dieselbe Engine
+  und dieselben nativen Module (`lua-utf8.dll`, `socket.dll` …) wie die PoB-App.
+- **Worker als eigener Prozess:** LuaJIT/PoB schreibt teils direkt auf C-stdout. Das würde den
+  MCP-stdio-Kanal kaputt machen. Deshalb laufen Aufrufe über Node-IPC, und PoB-Ausgaben gehen nach stderr.
+- Boot dauert ca. **3,5 s** (Baumdaten, Uniques). Der Worker startet beim Serverstart im Hintergrund.
+
+## Stolpersteine, die schon gelöst sind
+
+- `koffi` braucht ein Install-Skript. npm blockt es standardmäßig, deshalb einmalig
+  `npm install-scripts approve koffi` (steht in `package.json`).
+- `Modules/Main.lua` liest die globale Variable `arg` → in der Bridge auf `{}` gesetzt.
+- `HeadlessWrapper` ruft bei Startfehlern `io.read()` auf und blockiert → `io.read` wird überschrieben.
+- Die Headless-Stubs für `Inflate`/`Deflate` geben `""` zurück, damit gehen keine Build-Codes.
+  `zlib.lua` ersetzt sie **nach** dem Laden von `HeadlessWrapper.lua` (vorher würden sie überschrieben).
+- `print` geht nach stderr (Präfix `[pob]`).
+- Die Konfig-Variablenliste ist in `ConfigTab.lua` lokal → Zugriff über `require("Modules.ConfigOptions")`.
+- `enemyIsBoss` hat standardmäßig **Pinnacle** (`defaultIndex = 3`). Ihn auf Pinnacle zu setzen ändert also nichts.
+- Bei der Pinnacle-Voreinstellung bewirkt `enemyFireResist` 0 oder 50 kaum eine Änderung, 90 schon (Smoke-Test nutzt 90).
+- `passivePointsUsed` zählt keine Ascendancy-Punkte, die stehen in `ascendancyPointsUsed`.
+- `TreeTab:SetActiveSpec` wird bewusst nicht aufgerufen. `buildFlag = true` + `OnFrame` reicht zum Neuberechnen.
+- Stats für `get_stats.sidebar` kommen aus `build.controls.statBox.list`. Das ist genau die PoB-Sidebar (Farbcodes entfernt).
+
+## Bridge-Muster (für neue Befehle)
+
+- Neuer Befehl = `function C.<name>(p) ... end` in `bridge.lua` + `tool('<name>', ...)` in `server.js`.
+- Ändernde Befehle in `mutate(function() ... return {..} end)` einpacken → automatisches Neuberechnen
+  und `changes` (Werte vorher/nachher, Liste `KEY_STATS`).
+- Fehler mit `error("...")` werfen. Die Meldung geht ohne Traceback zurück (mit `debug=true` im Parameter: mit Traceback).
+- Pfade: `server.js` löst relative Pfade gegen den PoB-Builds-Ordner auf und hängt `.xml` an.
+
+Wichtige PoB-Interna:
+`build.spec` (`AllocNode`, `DeallocNode`, `SelectClass`, `SelectAscendClass`, `nodes`, `allocNodes`, `CountAllocNodes`),
+`build.itemsTab` (`AddItem`, `slots[name]:SetSelItemId`, `PopulateSlots`, `DeleteItem`, `items`, `itemOrderList`),
+`build.skillsTab` (`PasteSocketGroup(text)`, `socketGroupList`, `ProcessSocketGroup`), `build.mainSocketGroup`,
+`build.configTab` (`input[var]`, `BuildModList`, `UpdateControls`), `build:SaveDB()`, `loadBuildFromXML()`, `newBuild()`,
+`build.calcsTab.mainOutput`, `data.itemBasesByName`, `main.uniqueDB.list`.
+
+## Svens Umgebung
+
+- PoB-Builds-Ordner: `C:\Users\Sven\Documents\Path of Building (PoE2)\Builds` (enthält `Me.xml`:
+  Warrior/Warbringer Lvl 92, Mortar Cannon/Cluster Grenade, Baumversion 0_5). Überschreibbar mit `POB_BUILDS_DIR`.
+- Installierte PoB-App (separat vom Fork): `%APPDATA%\Path of Building Community (PoE2)`.
+- MCP-Registrierung: Benutzer-Scope in `C:\Users\Sven\.claude.json` → `mcpServers["path-of-building"]`
+  (`node C:/Users/Sven/Projects/PathOfBuilding-PoE2/mcp/src/server.js`).
+  Backup der vorherigen Datei: `C:\Users\Sven\.claude.json.bak-before-pob-mcp`.
+- Docker ist installiert. Die PoB-eigenen busted-Tests laufen über `docker compose run --rm busted-tests`
+  (für die Bridge nicht nötig).
+
+## Was verifiziert ist
+
+- `npm test` (`mcp/test/smoke.mjs`): alle 15 Checks grün. Abgedeckt sind Klasse, Level, Skill, Baumsuche + Allokation,
+  Item-Basis-Suche + Item, Konfig, What-if, Stats, Build-Code-Export und Reimport mit identischen Werten, `eval_lua`.
+- Über einen echten MCP-Client (stdio) alle 34 Tools gelistet. Mit `Me.xml` getestet: Laden, Stats, Konfig-Änderung
+  mit DPS-Differenz, `list_items`, Speichern in den Builds-Ordner (Testdatei danach gelöscht).
+- In der nächsten Session stehen die Tools als `mcp__path-of-building__*` bereit. In Claude selbst ist noch
+  **kein Aufruf getestet**: als Erstes z. B. `list_saved_builds` → `load_build Me.xml` → `get_stats` ausprobieren.
+
+## Offen / Ideen für später
+
+- **Live-Anbindung an das offene PoB-Fenster** (Variante 2): Die Bridge arbeitet mit einer eigenen Instanz.
+  Möglich wäre ein kleiner Socket-Hook in PoBs `OnFrame` (LuaSocket ist da). Das wäre aber eine Änderung in `src/`
+  und damit eine kleine Konfliktstelle bei Updates. Nur machen, wenn Sven das will.
+- Alternativ ohne `src/`-Änderung: Die gespeicherte Datei von PoB neu laden lassen (in der App manuell).
+- Weitere mögliche Tools: Weapon-Sets/Loadouts wechseln (`build:SetActiveLoadout`), Jewels in Baum-Sockets,
+  Gem-Suche (`skillsTab:FindSkillGem`), Item-Mods bearbeiten statt komplett ersetzen, Vergleich zweier Builds,
+  Rechenaufschlüsselung (`build:GetSidebarBreakdown`).
+- `Fire Infusion` wurde als unbekannter Gem gemeldet. `add_skill_group` gibt `unknownGems` zurück, eine
+  Gem-Suchfunktion fehlt noch.
+- Netzwerk (Charakter-Import von pathofexile.com, pobb.in) ist headless deaktiviert (`lcurl` wird übersprungen).
+
+## Updates vom Original
+
+```powershell
+powershell -ExecutionPolicy Bypass -File C:\Users\Sven\Projects\PathOfBuilding-PoE2\mcp\update-from-upstream.ps1
+```
+
+Das Skript holt `upstream`, spult `dev` vor (nur Fast-Forward), merged `dev` → `mcp`, führt `npm install` und `npm test` aus
+und pusht beide Branches. Wird der Test rot, hat das Original interne Lua-APIs geändert. Dann `bridge.lua` anpassen.
