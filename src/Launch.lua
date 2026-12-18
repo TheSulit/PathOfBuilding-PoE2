@@ -97,6 +97,18 @@ function launch:OnInit()
 		-- Run a background update check if developer mode is off
 		self:CheckForUpdate(true)
 	end
+
+	-- Fork extension: MCP live bridge (mcp/bridge/live.lua), only when running from the repository
+	if self.devMode then
+		local hookFile = io.open("../mcp/bridge/live.lua", "r")
+		if hookFile then
+			hookFile:close()
+			local hookErr = PCall(dofile, "../mcp/bridge/live.lua")
+			if hookErr then
+				ConPrintf("MCP live hook failed: %s", hookErr)
+			end
+		end
+	end
 end
 
 function launch:CanExit()

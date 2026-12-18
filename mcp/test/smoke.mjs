@@ -1,6 +1,9 @@
 // Smoke test: run after every merge from upstream (npm test).
 // Checks that the PoB internals the bridge relies on still behave as expected.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { PoB } from '../src/pob.js';
 
 const pob = new PoB();
@@ -40,6 +43,34 @@ try {
   await step('round trip stats', 'get_stats', { keys: ['Life', 'TotalDPS'] },
     (r) => assert.deepEqual(r.values, before.values));
   await step('eval lua', 'eval_lua', { code: 'return build.characterLevel' }, (r) => assert.equal(r.results[0], 90));
+  await step('what if stats', 'what_if', { mods: '+50 to maximum Life', stats: ['Life', 'TotalDPS', 'NoSuchStat'] }, (r) => {
+    assert.ok(r.changes.Life.diff > 0);
+    assert.equal(r.changes.TotalDPS.diff, 0);
+    assert.deepEqual(r.unknownStats, ['NoSuchStat']);
+  });
+  await step('compare item', 'compare_item', { text: `Rarity: RARE\nTest Crown\n${base.bases[0].name}\n+120 to maximum Life`, stats: ['Life'] },
+    (r) => assert.ok(r.slots[0].slot === 'Helmet' && r.slots[0].changes.Life.diff > 0));
+  await step('search gems', 'search_gems', { query: 'fireball' }, (r) => assert.ok(r.gems.some((g) => g.name === 'Fireball')));
+  await step('snapshot', 'snapshot_build', { name: 't' }, (r) => assert.equal(r.snapshots.length, 1));
+  await step('change after snapshot', 'set_level', { level: 50 });
+  await step('restore snapshot', 'restore_snapshot', { name: 't' }, (r) => assert.equal(r.level, 90));
+  await step('jewel sockets', 'list_jewel_sockets', { include_unallocated: true, limit: 1 }, (r) => assert.ok(r.total > 0));
+  // Ascendancy nodes are always global, so take a main tree node
+  const wsNodes = await step('search node for weapon set', 'search_nodes', { query: 'damage', type: 'Normal', unallocated_only: true, limit: 20 });
+  const wsNode = wsNodes.nodes.find((n) => !n.ascendancy);
+  await step('weapon set alloc', 'alloc_nodes', { nodes: [wsNode.id], weapon_set: 1 },
+    (r) => assert.equal(r.allocated[0]?.weaponSet, 1));
+  await step('weapon set points', 'get_build_info', {}, (r) => assert.ok(r.weaponSetPointsUsed[0] > 0));
+
+  // Loading another build must never write the previous build back into its file (dev mode auto-save)
+  const tmpFile = path.join(os.tmpdir(), `pob-mcp-smoke-${process.pid}.xml`).replaceAll('\\', '/');
+  await step('save temp build', 'save_build', { path: tmpFile });
+  const original = fs.readFileSync(tmpFile, 'utf8');
+  await step('load temp build', 'load_build', { path: tmpFile });
+  await step('change temp build', 'set_level', { level: 10 });
+  await step('switch build', 'new_build', {});
+  results.push(fs.readFileSync(tmpFile, 'utf8') === original ? 'ok   no auto-save on build switch' : 'FAIL no auto-save on build switch: file was overwritten');
+  fs.rmSync(tmpFile, { force: true });
 } finally {
   pob.stop();
 }

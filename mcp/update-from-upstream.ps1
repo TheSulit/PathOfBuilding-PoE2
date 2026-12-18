@@ -17,7 +17,7 @@ git push origin dev
 # mcp = deine Erweiterung oben drauf
 git switch mcp
 git merge dev -m 'Merge upstream dev into mcp'
-if ($LASTEXITCODE -ne 0) { throw 'Merge-Konflikt: bitte aufloesen (oder Claude fragen), dann npm test im mcp-Ordner.' }
+if ($LASTEXITCODE -ne 0) { throw 'Merge-Konflikt: bitte aufloesen (oder Claude fragen), dann npm test im mcp-Ordner. Einzige Stelle ausserhalb von mcp/: der Live-Hook-Block am Ende von launch:OnInit in src/Launch.lua.' }
 
 Push-Location mcp
 npm install --no-audit --no-fund

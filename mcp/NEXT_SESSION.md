@@ -21,8 +21,9 @@ vom Original übernehmen können**.
 
 Git-Identität ist **nur in diesem Repo** gesetzt: `TheSulit` mit GitHub-noreply-Adresse.
 
-**Grundregel:** Nichts außerhalb von `mcp/` ändern (kein `src/`, `runtime/`, `.gitignore`, `CLAUDE.md`).
-Dann bleiben Merges vom Original konfliktfrei. Stand jetzt: `git diff dev..mcp -- . ':!mcp'` ist leer.
+**Grundregel:** Nichts außerhalb von `mcp/` ändern. **Einzige Ausnahme** (von Sven am 2026-12-18 für die
+Live-Anbindung gewollt): der Hook-Block am Ende von `launch:OnInit` in `src/Launch.lua`.
+`git diff dev..mcp -- . ':!mcp'` zeigt genau diesen Block und sonst nichts.
 
 **Projektregeln aus `AGENTS.md` (vom Original):** Nie selbst Pull Requests erstellen und keine
 PR-Titel oder -Texte schreiben. Das gilt fürs Original. Für Svens eigenen Fork-Branch pushen wir direkt.
@@ -30,7 +31,7 @@ PR-Titel oder -Texte schreiben. Das gilt fürs Original. Für Svens eigenen Fork
 ## Architektur
 
 ```
-Claude ──MCP stdio──> mcp/src/server.js      (McpServer, 34 Tools, zod-Schemas)
+Claude ──MCP stdio──> mcp/src/server.js      (McpServer, 43 Tools, zod-Schemas)
                         └─ mcp/src/pob.js     (forkt Worker, IPC, Neustart bei Absturz)
                              └─ mcp/src/worker.js  (chdir src/, lädt Lua, ruft pob_call)
                                   └─ mcp/src/lua.js  (koffi-FFI auf runtime/lua51.dll = PoBs LuaJIT 2.1)
@@ -56,6 +57,15 @@ Warum so:
 - Die Headless-Stubs für `Inflate`/`Deflate` geben `""` zurück, damit gehen keine Build-Codes.
   `zlib.lua` ersetzt sie **nach** dem Laden von `HeadlessWrapper.lua` (vorher würden sie überschrieben).
 - `print` geht nach stderr (Präfix `[pob]`).
+- **Auto-Speichern im Dev-Modus:** Headless läuft PoB mit `launch.devMode`. `Build:Shutdown` speichert dann beim
+  Build-Wechsel (`loadBuildFromXML`, `newBuild`) den alten Build in `build.dbFileName`. Weil `load_build` den Pfad setzt,
+  wurde so am 2026-12-18 `Me.xml` mit einem Teststand überschrieben (danach repariert). Abhilfe: `main.disableDevAutoSave = true`
+  in der Bridge. Der Smoke-Test prüft das ("no auto-save on build switch").
+- Waffenset-Punkte: `spec.allocMode` (0 = normal, 1-3) vor `AllocNode` setzen und danach zurücksetzen. Ascendancy-Knoten,
+  Keystones und Jewel-Sockel sind immer global. Welches Set gerechnet wird, bestimmt die Haupt-Skillgruppe
+  (`SkillsTab:GetSocketGroupWeaponSet`), nicht allein das aktive Set.
+- Item-Vergleich nutzt `build.calcsTab:GetMiscCalculator()` mit `{ repSlotName, repItem }`, wie der Item-Tooltip.
+- Items immer mit `new("Item"):Item(text)` erzeugen; `new("Item", text)` wirft einen Fehler.
 - Die Konfig-Variablenliste ist in `ConfigTab.lua` lokal → Zugriff über `require("Modules.ConfigOptions")`.
 - `enemyIsBoss` hat standardmäßig **Pinnacle** (`defaultIndex = 3`). Ihn auf Pinnacle zu setzen ändert also nichts.
 - Bei der Pinnacle-Voreinstellung bewirkt `enemyFireResist` 0 oder 50 kaum eine Änderung, 90 schon (Smoke-Test nutzt 90).
@@ -63,9 +73,25 @@ Warum so:
 - `TreeTab:SetActiveSpec` wird bewusst nicht aufgerufen. `buildFlag = true` + `OnFrame` reicht zum Neuberechnen.
 - Stats für `get_stats.sidebar` kommen aus `build.controls.statBox.list`. Das ist genau die PoB-Sidebar (Farbcodes entfernt).
 
+## Live-Anbindung (seit 2026-12-18)
+
+- `src/Launch.lua` lädt im Dev-Modus `../mcp/bridge/live.lua` (cwd ist `src/`). `live.lua` beendet sich sofort, wenn
+  `__callbackTable__` existiert (HeadlessWrapper, busted-Tests).
+- `live.lua`: TCP-Server auf 127.0.0.1:47913 (`POB_LIVE_PORT`), Zufalls-Token in `mcp/.live-token` (gitignored),
+  eine Anfrage pro Frame über ein Wrapping von `launch.OnFrame`. Build-Wechsel werden sofort angewendet
+  (Kopie der `newMode`-Schleife aus `main:OnFrame`), Neuberechnung = Kopie des `buildFlag`-Blocks aus `buildMode:OnFrame`.
+  Wenn das Original diese Stellen umbaut, `live.lua` nachziehen.
+- `live.lua` setzt `main.buildPath` auf `Dokumente/Path of Building (PoE2)/Builds/`, solange in den Optionen kein
+  eigener Ordner gesetzt ist (Dev-Modus würde sonst `src/Builds` nehmen).
+- `server.js`: Ziel `auto` (Standard, `POB_TARGET`), `app` oder `headless`; Tool `pob_target`. Antworten tragen `via`.
+- Getestet: alle Befehle live gegen `Me.xml` in der Fork-App, Werte identisch zu headless; Sperre bei ungespeicherten
+  Änderungen; Ende-zu-Ende über einen MCP-Client. **Nicht getestet:** F5-Neustart in der App (Port könnte noch belegt sein),
+  minimiertes Fenster, die busted-Suite nach der `Launch.lua`-Änderung.
+
 ## Bridge-Muster (für neue Befehle)
 
-- Neuer Befehl = `function C.<name>(p) ... end` in `bridge.lua` + `tool('<name>', ...)` in `server.js`.
+- Neuer Befehl = `function C.<name>(p) ... end` in `commands.lua` + `tool('<name>', ...)` in `server.js`.
+- In Befehlen `host.*` statt PoB-Globals für Neuberechnen/Build-Wechsel nutzen (siehe Kopf von `commands.lua`).
 - Ändernde Befehle in `mutate(function() ... return {..} end)` einpacken → automatisches Neuberechnen
   und `changes` (Werte vorher/nachher, Liste `KEY_STATS`).
 - Fehler mit `error("...")` werfen. Die Meldung geht ohne Traceback zurück (mit `debug=true` im Parameter: mit Traceback).
@@ -91,7 +117,7 @@ Wichtige PoB-Interna:
 
 ## Was verifiziert ist
 
-- `npm test` (`mcp/test/smoke.mjs`): alle 15 Checks grün. Abgedeckt sind Klasse, Level, Skill, Baumsuche + Allokation,
+- `npm test` (`mcp/test/smoke.mjs`): alle 31 Checks grün (Stand nach Ausbau am 2026-12-18). Abgedeckt sind Klasse, Level, Skill, Baumsuche + Allokation,
   Item-Basis-Suche + Item, Konfig, What-if, Stats, Build-Code-Export und Reimport mit identischen Werten, `eval_lua`.
 - Über einen echten MCP-Client (stdio) alle 34 Tools gelistet. Mit `Me.xml` getestet: Laden, Stats, Konfig-Änderung
   mit DPS-Differenz, `list_items`, Speichern in den Builds-Ordner (Testdatei danach gelöscht).
