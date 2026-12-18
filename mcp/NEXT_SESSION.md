@@ -2,6 +2,8 @@
 
 Stand: 2026-12-18. Diese Datei fasst zusammen, was gebaut wurde, warum es so gebaut ist, was schon
 geprüft ist und was noch offen ist. Die Nutzer-Doku steht in [README.md](README.md).
+Wie wir Items auf dem Trade-Markt suchen und in PoB bewerten (Trade-API, Rate-Limit, Stat-IDs, Lua-Vorlage,
+Besonderheiten von Svens Build Mea): [ITEM_SEARCH.md](ITEM_SEARCH.md). Vor jeder Item-Empfehlung lesen.
 
 ## Ziel des Projekts
 
