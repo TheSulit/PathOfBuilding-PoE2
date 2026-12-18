@@ -23,9 +23,14 @@ vom Original übernehmen können**.
 
 Git-Identität ist **nur in diesem Repo** gesetzt: `TheSulit` mit GitHub-noreply-Adresse.
 
-**Grundregel:** Nichts außerhalb von `mcp/` ändern. **Einzige Ausnahme** (von Sven am 2026-12-18 für die
-Live-Anbindung gewollt): der Hook-Block am Ende von `launch:OnInit` in `src/Launch.lua`.
-`git diff dev..mcp -- . ':!mcp'` zeigt genau diesen Block und sonst nichts.
+**Grundregel:** Nichts außerhalb von `mcp/` ändern. **Ausnahmen** (beide von Sven am 2026-12-18 gewollt):
+1. Der Hook-Block am Ende von `launch:OnInit` in `src/Launch.lua` (Live-Anbindung).
+2. Der unveränderte Commit aus dem offenen Original-PR PathOfBuildingCommunity/PathOfBuilding-PoE2#2866
+   (1.0-Quest-Belohnungen: `src/Data/QuestRewards.lua`, `src/Classes/ImportTab.lua`, `spec/System/TestImportTab_spec.lua`),
+   per Cherry-Pick als `e7d572a05`. Wird #2866 im Original gemergt, geht `update-from-upstream.ps1` sauber durch
+   (gleicher Inhalt). Wird er dort geändert, die Version aus dem Original nehmen.
+
+`git diff dev..mcp -- . ':!mcp'` zeigt genau diese Änderungen und sonst nichts.
 
 **Projektregeln aus `AGENTS.md` (vom Original):** Nie selbst Pull Requests erstellen und keine
 PR-Titel oder -Texte schreiben. Das gilt fürs Original. Für Svens eigenen Fork-Branch pushen wir direkt.
@@ -97,6 +102,20 @@ Warum so:
   gebunden, `OnExit` schließt ihn vorher). Ein Neustart geht auch per `eval_lua` mit `launch.doRestart = "Restarting..."`
   (vorher `main.modes.BUILD.unsaved` prüfen). **Nicht getestet:** minimiertes Fenster, die busted-Suite nach der
   `Launch.lua`-Änderung.
+- **Quest-Belohnungen beim Import:** `ImportTab:ImportQuestRewardConfig` setzt alle Quest-Optionen der Konfig aus den
+  `quest_stats` des Accounts. Bei Svens 1.0-Charakter passt nichts davon zu `data.questRewards`, also löschte jeder
+  Import seine Auswahl (Spirit fiel auf 1). `live.lua` wrappt die Funktion (sobald die Klasse geladen ist, in
+  `patchImport`): Ist vorher etwas gewählt und danach nichts mehr, werden die alten Werte zurückgesetzt. Die
+  gesendeten `quest_stats` landen jeweils in `mcp/.last-quest-stats.json` (gitignored), um später zu sehen, warum
+  nichts passt. Getestet mit leeren Stats und mit einem echten Import (2026-12-18): alle 16 Quest-Optionen blieben,
+  Spirit 100. Der Account schickte dabei nur `"59 [BrokenFace|Broken Boss Faces]"`, also gar keine Quest-Boni.
+  Der eigentliche Fix (Import löscht nichts, wenn keine Quest-Boni kommen) gehört ins Original, nicht in den Fork.
+- **1.0-Quest-Daten:** Mit #2866 (siehe Grundregel) sind die Interludes weg, neu sind Akt 5 „Waterwheel“ (Cisterns,
+  5 % Life) und „Blighted Revulsion“ (Blighted Crypt, +40 Spirit). Akt 1–5 am 2026-12-18 gegen poe2db.tw/us/Quest
+  (Tab „Quest Choice Passive“) geprüft: stimmt. Nicht in PoB: drei Expedition-Remnant-Boni laut poe2db (Vorana +5 %
+  alle Element-Res, Uhtred +10 Spirit, Medved 5 % Life + 5 % Mana). Ob man einen oder alle bekommt, ist ungeklärt,
+  darum nicht eingebaut. Die Weapon-Set-Punkte-Quests aus #2866 (Akt 4–6) sind nicht gegengeprüft.
+  Die busted-Specs von #2866 liefen hier nicht (Docker aus); geprüft per frischem headless PoB.
 
 ## Bridge-Muster (für neue Befehle)
 

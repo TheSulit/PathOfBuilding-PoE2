@@ -12,8 +12,8 @@ pro Preis sortieren. Gilt für die Live-Anbindung (`via: "app"`), headless geht 
 - **Anforderungen vor jeder Kaufempfehlung prüfen**: Charakterlevel (Gem Level 20 braucht Charakterlevel 90, 19 → 84,
   18 → 78) und Attribute gegen den echten Charakter. Der PoB-Level kann vom Spiel abweichen, bei Sven nachfragen.
 - Preise sind eine Momentaufnahme, das immer dazusagen.
-- Nach jedem Neuimport prüfen, ob die Quest-Belohnungen in der Konfig gesetzt sind (Import setzt sie zurück, Spirit
-  fällt dann z. B. von 100 auf 1).
+- Nach jedem Neuimport prüfen, ob die Quest-Belohnungen in der Konfig gesetzt sind (Spirit 100 statt 1). Der Import
+  löschte sie, seit 2026-12-18 hält der Live-Hook sie fest (siehe NEXT_SESSION.md, „Quest-Belohnungen beim Import“).
 
 ## PoE2 Trade-API
 
@@ -162,4 +162,4 @@ Fallen Resistenzen unter das Cap oder verschwindet Leech/Mana-Regen des alten It
 - Ice Shot verbraucht ~159 Mana/s, Regeneration ~63/s. Items mit Mana-Regen nicht ersatzlos rauswerfen.
 - Flache Evasion auf Schmuck ist viel wert (101 Evasion auf Demon Hold = ~518 Evasion im Bogen, ~700 EHP).
 - Quest-Wahl: Charm-Dauer, Stun Threshold, 30 % Armour/Evasion/ES, alle Halls-Tests auf Resistenz,
-  30 % Life Recovery from Flasks, Molten Shrine + Lythara (Interludes, obwohl im Spiel abgeschafft).
+  30 % Life Recovery from Flasks, dazu Akt 5 Waterwheel (5 % Life) und Blighted Revulsion (+40 Spirit).

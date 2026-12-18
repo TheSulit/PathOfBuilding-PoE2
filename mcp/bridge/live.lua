@@ -246,9 +246,67 @@ local function waitInBackground()
 	socket.select(socks, nil, BACKGROUND_WAIT)
 end
 
+---------------------------------------------------------------------------
+-- Keep the quest rewards on character import
+---------------------------------------------------------------------------
+-- The character import sets every quest reward on the Configuration tab from the quest stats the
+-- account API sends. When none of them match PoB's quest list (as with the 1.0 characters), it clears
+-- every reward the user picked by hand. Then the picks from before the import are put back.
+-- The stats of the last import are written to mcp/.last-quest-stats.json to see why nothing matched.
+local QUEST_STATS_FILE = root .. "/mcp/.last-quest-stats.json"
+
+local function questVars()
+	local vars = {}
+	for _, quest in ipairs(data.questRewards or {}) do
+		if quest.useConfig == true then
+			vars[#vars + 1] = "quest" .. quest.Description .. quest.Area .. quest.Info
+		end
+	end
+	return vars
+end
+
+local function anyQuestSet(input, vars)
+	for _, var in ipairs(vars) do
+		local value = input[var]
+		if value ~= nil and value ~= false and value ~= "None" then
+			return true
+		end
+	end
+	return false
+end
+
+local importPatched = false
+local function patchImport()
+	local class = common.classes.ImportTab
+	if importPatched or not class then return end
+	importPatched = true
+	local orig = class.ImportQuestRewardConfig
+	class.ImportQuestRewardConfig = function(self, questStats)
+		local file = io.open(QUEST_STATS_FILE, "w")
+		if file then
+			file:write(json.encode(questStats or {}, { indent = true }))
+			file:close()
+		end
+		local configTab = self.build.configTab
+		local vars = questVars()
+		local before = {}
+		for _, var in ipairs(vars) do before[var] = configTab.input[var] end
+		orig(self, questStats)
+		if anyQuestSet(before, vars) and not anyQuestSet(configTab.input, vars) then
+			for _, var in ipairs(vars) do configTab.input[var] = before[var] end
+			configTab:BuildModList()
+			configTab:UpdateControls()
+			configTab.modFlag = true
+			self.build.buildFlag = true
+			ConPrintf("MCP live hook: the import matched no quest reward, kept the ones picked before")
+		end
+	end
+end
+
 local origOnFrame = launch.OnFrame
 function launch:OnFrame()
 	local pollOk, pollErr = pcall(function()
+		patchImport()
 		waitInBackground()
 		poll()
 	end)
